@@ -3,12 +3,9 @@
 namespace app\model;
 
 // Categorías de las preguntas (nombre y color). Estados:
-//   activa         -> se usa en el juego y en los formularios
-//   sugerida       -> la propuso un jugador junto con una pregunta (la revisa el editor)
-//   pendiente_alta -> la aprobó o creó un editor (la revisa el admin)
-//   inactiva               -> dada de baja (no se borra: las partidas pasadas la siguen mostrando)
-//   pendiente_baja         -> un editor pidió darla de baja (la revisa el admin)
-//   pendiente_reactivacion -> un editor pidió reactivarla (la revisa el admin)
+//   activa   -> se usa en el juego y en los formularios
+//   sugerida -> la propuso un jugador junto con una pregunta (la revisa el editor)
+//   inactiva -> dada de baja (no se borra: las partidas pasadas la siguen mostrando)
 // Una categoría nueva siempre llega atada a una pregunta.
 class CategoriaModel
 {
@@ -93,28 +90,26 @@ class CategoriaModel
         return $nombre;
     }
 
-    // Editor/admin: crea una categoría nueva o completa una sugerida (con su color).
-    // $directa = true (admin): queda activa. false (editor): queda pendiente de alta para el admin.
+    // Editor/admin: crea una categoría nueva o activa una sugerida (con su color). Queda activa.
     // Devuelve el nombre con el que quedó guardada.
-    public function crearOAprobar($nombre, $color, $directa)
+    public function crearOAprobar($nombre, $color)
     {
-        $estado = $directa ? 'activa' : 'pendiente_alta';
         $existente = $this->buscarPorNombre($nombre);
 
         if ($existente) {
-            // Si ya está activa no se toca; si está sugerida o pendiente, se le asigna color y estado
+            // Si ya está activa no se toca; si está sugerida, se le asigna el color y se activa
             if ($existente['estado'] !== 'activa') {
                 $this->database->execute(
-                    "UPDATE categorias SET color = ?, estado = ? WHERE nombre = ?",
-                    [$color, $estado, $existente['nombre']]
+                    "UPDATE categorias SET color = ?, estado = 'activa' WHERE nombre = ?",
+                    [$color, $existente['nombre']]
                 );
             }
             return $existente['nombre'];
         }
 
         $this->database->execute(
-            "INSERT INTO categorias (nombre, color, estado) VALUES (?, ?, ?)",
-            [$nombre, $color, $estado]
+            "INSERT INTO categorias (nombre, color, estado) VALUES (?, ?, 'activa')",
+            [$nombre, $color]
         );
         return $nombre;
     }
@@ -125,7 +120,7 @@ class CategoriaModel
     {
         return $this->database->execute(
             "DELETE FROM categorias
-             WHERE nombre = ? AND estado IN ('sugerida', 'pendiente_alta')
+             WHERE nombre = ? AND estado = 'sugerida'
                AND NOT EXISTS (SELECT 1 FROM pregunta WHERE pregunta.categoria = categorias.nombre)",
             [$nombre]
         );
@@ -168,8 +163,8 @@ class CategoriaModel
                     (SELECT COUNT(*) FROM pregunta p WHERE p.categoria = c.nombre) AS preguntas_total,
                     (SELECT COUNT(*) FROM pregunta p WHERE p.categoria = c.nombre AND p.estado != 'eliminada') AS preguntas_vigentes
              FROM categorias c
-             WHERE c.estado IN ('activa', 'pendiente_alta', 'pendiente_baja', 'pendiente_reactivacion', 'inactiva')" . $filtro . "
-             ORDER BY FIELD(c.estado, 'activa', 'pendiente_alta', 'pendiente_baja', 'pendiente_reactivacion', 'inactiva'), c.nombre ASC",
+             WHERE c.estado IN ('activa', 'inactiva')" . $filtro . "
+             ORDER BY FIELD(c.estado, 'activa', 'inactiva'), c.nombre ASC",
             $parametros
         );
 
@@ -180,16 +175,12 @@ class CategoriaModel
             $c['texto_activas'] = $c['preguntas_activas'] === 1 ? '1 pregunta activa' : $c['preguntas_activas'] . ' preguntas activas';
             $c['es_activa'] = ($c['estado'] === 'activa');
             $c['es_inactiva'] = ($c['estado'] === 'inactiva');
-            $c['esta_pendiente'] = in_array($c['estado'], ['pendiente_alta', 'pendiente_baja', 'pendiente_reactivacion'], true);
             $nombresEstado = [
                 'activa' => 'activa',
-                'inactiva' => 'dada de baja',
-                'pendiente_alta' => 'alta pendiente',
-                'pendiente_baja' => 'baja pendiente',
-                'pendiente_reactivacion' => 'reactivación pendiente'
+                'inactiva' => 'dada de baja'
             ];
             $c['nombre_estado'] = $nombresEstado[$c['estado']] ?? $c['estado'];
-            // Solo se puede dar de baja si no tiene preguntas vigentes (activas, pendientes o sugeridas).
+            // Solo se puede dar de baja si no tiene preguntas vigentes (activas o sugeridas).
             // Las eliminadas no cuentan: ya no están en el juego y la categoría no se borra.
             $c['puede_dar_baja'] = $c['es_activa'] && $c['preguntas_vigentes'] === 0;
         }
@@ -207,7 +198,7 @@ class CategoriaModel
     }
 
     // Cambia nombre y color. Como las preguntas guardan el nombre de la categoría,
-    // si cambia el nombre también se actualizan las preguntas y las ediciones pendientes.
+    // si cambia el nombre también se actualizan sus preguntas.
     public function actualizar($id_categoria, $nombreNuevo, $color)
     {
         $actual = $this->obtenerPorId($id_categoria);
@@ -225,10 +216,6 @@ class CategoriaModel
                 "UPDATE pregunta SET categoria = ? WHERE categoria = ?",
                 [$nombreNuevo, $actual['nombre']]
             );
-            $this->database->execute(
-                "UPDATE preguntas_ediciones_pendientes SET categoria = ? WHERE categoria = ?",
-                [$nombreNuevo, $actual['nombre']]
-            );
         }
 
         return true;
@@ -236,25 +223,22 @@ class CategoriaModel
 
     // Baja: solo si está activa y no tiene preguntas vigentes (las eliminadas no cuentan).
     // No se borra la fila: queda "inactiva".
-    // $directa = true (admin): queda inactiva. false (editor): queda pendiente de baja para el admin.
-    public function darDeBaja($id_categoria, $directa)
+    public function darDeBaja($id_categoria)
     {
-        $estado = $directa ? 'inactiva' : 'pendiente_baja';
         return $this->database->execute(
-            "UPDATE categorias c SET c.estado = ?
+            "UPDATE categorias c SET c.estado = 'inactiva'
              WHERE c.id_categoria = ? AND c.estado = 'activa'
                AND NOT EXISTS (SELECT 1 FROM pregunta p WHERE p.categoria = c.nombre AND p.estado != 'eliminada')",
-            [$estado, $id_categoria]
+            [$id_categoria]
         );
     }
 
-    // $directa = true (admin): vuelve a activa. false (editor): queda pendiente de reactivación para el admin.
-    public function reactivar($id_categoria, $directa)
+    // Vuelve a activa una categoría dada de baja
+    public function reactivar($id_categoria)
     {
-        $estado = $directa ? 'activa' : 'pendiente_reactivacion';
         return $this->database->execute(
-            "UPDATE categorias SET estado = ? WHERE id_categoria = ? AND estado = 'inactiva'",
-            [$estado, $id_categoria]
+            "UPDATE categorias SET estado = 'activa' WHERE id_categoria = ? AND estado = 'inactiva'",
+            [$id_categoria]
         );
     }
 }

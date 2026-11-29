@@ -60,14 +60,9 @@ class MustacheRender
         $data['es_editor'] = in_array($_SESSION['id_rol'] ?? 0, [2, 3]);
         $data['es_admin'] = (($_SESSION['id_rol'] ?? 0) == 3);
 
-        // Globito con la cantidad de tareas pendientes en los botones Editor y Admin de la barra
-        if ($this->notificaciones !== null && $data['usuario_logueado']) {
-            if ($data['es_editor']) {
-                $this->agregarPendientes($data, 'editor', $this->notificaciones->contarPendientesEditor());
-            }
-            if ($data['es_admin']) {
-                $this->agregarPendientes($data, 'admin', $this->notificaciones->contarPendientesAdmin());
-            }
+        // Globito con la cantidad de tareas pendientes (reportes y sugerencias) en el botón Editor de la barra
+        if ($this->notificaciones !== null && $data['usuario_logueado'] && $data['es_editor']) {
+            $this->agregarPendientes($data, 'editor', $this->notificaciones->contarPendientesEditor());
         }
 
         $data['requiere_mapa'] = $data['requiere_mapa'] ?? false;

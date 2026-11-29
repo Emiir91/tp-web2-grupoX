@@ -90,7 +90,7 @@ CREATE TABLE partida_pregunta (
 );
 
 -- Tabla de categorías: nombre único, color para el juego, y estado
--- (activa | sugerida | pendiente_alta). Una categoría nueva siempre llega junto con una pregunta.
+-- (activa | sugerida | inactiva). Una categoría nueva siempre llega junto con una pregunta.
 CREATE TABLE IF NOT EXISTS categorias (
     id_categoria INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL UNIQUE,
@@ -129,21 +129,6 @@ CREATE TABLE reportes (
     tipo VARCHAR(30) NOT NULL DEFAULT 'otro', -- respuesta_incorrecta | categoria_incorrecta | mal_redactada | otro
     FOREIGN KEY (id_pregunta) REFERENCES pregunta(id_pregunta),
     FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario)
-);
-
--- Borradores de edición del Editor
-CREATE TABLE preguntas_ediciones_pendientes (
-    id_edicion INT AUTO_INCREMENT PRIMARY KEY,
-    id_pregunta INT NOT NULL,
-    texto_pregunta VARCHAR(500) NOT NULL,
-    categoria VARCHAR(100) NOT NULL,
-    dificultad ENUM('facil', 'intermedio', 'dificil') DEFAULT 'facil',
-    respuesta_correcta VARCHAR(300) NOT NULL,
-    incorrecta_1 VARCHAR(300) NOT NULL,
-    incorrecta_2 VARCHAR(300) NOT NULL,
-    incorrecta_3 VARCHAR(300) NOT NULL,
-    fecha DATETIME NOT NULL,
-    FOREIGN KEY (id_pregunta) REFERENCES pregunta(id_pregunta) ON DELETE CASCADE
 );
 
 -- Usuario: test / Contraseña: 123456

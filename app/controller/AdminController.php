@@ -25,15 +25,10 @@ class AdminController
         $this->adminService = $adminService;
     }
 
+    // El panel de admin son las estadísticas (la edición de preguntas y categorías está en el panel de editor)
     public function index()
     {
-        $datosParaVista = $this->adminService->obtenerPendientes();
-
-        if (($_GET['mensaje'] ?? '') === 'procesado') {
-            $datosParaVista['alerta_exito'] = 'La acción fue procesada correctamente.';
-        }
-
-        $this->renderer->renderiza('admin', $datosParaVista);
+        $this->estadisticas();
     }
 
     // Pantalla de estadísticas. Los datos los pide el JavaScript por AJAX a datosEstadisticas().
@@ -51,58 +46,5 @@ class AdminController
 
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode($estadisticas);
-    }
-
-    public function aprobarAlta()
-    {
-        $this->procesarAccion('alta', 'aprobar');
-    }
-
-    public function rechazarAlta()
-    {
-        $this->procesarAccion('alta', 'rechazar');
-    }
-
-    public function aprobarBaja()
-    {
-        $this->procesarAccion('baja', 'aprobar');
-    }
-
-    public function rechazarBaja()
-    {
-        $this->procesarAccion('baja', 'rechazar');
-    }
-
-    public function aprobarEdicion()
-    {
-        $this->procesarAccion('edicion', 'aprobar');
-    }
-
-    public function rechazarEdicion()
-    {
-        $this->procesarAccion('edicion', 'rechazar');
-    }
-
-    public function aprobarCategoria()
-    {
-        $this->procesarAccion('categoria', 'aprobar');
-    }
-
-    public function rechazarCategoria()
-    {
-        $this->procesarAccion('categoria', 'rechazar');
-    }
-
-    private function procesarAccion($tipo, $decision)
-    {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            header("Location: " . BASE_URL . "/admin/index");
-            exit();
-        }
-
-        $this->adminService->resolverSolicitud($tipo, $decision, $_POST['id'] ?? null);
-
-        header("Location: " . BASE_URL . "/admin/index?mensaje=procesado");
-        exit();
     }
 }

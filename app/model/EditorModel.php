@@ -11,15 +11,14 @@ class EditorModel
         $this->database = $database;
     }
 
-    // Trae las preguntas del catálogo: solo las que fueron validadas en algún momento
-    // (activas, pendientes de baja y eliminadas). Las sugeridas y las pendientes de alta
-    // no aparecen porque todavía nadie las aprobó; tienen su propia sección.
+    // Trae las preguntas del catálogo: activas y eliminadas.
+    // Las sugeridas no aparecen porque todavía nadie las aprobó; tienen su propia sección.
     // Se pueden filtrar por categoría, dificultad y/o estado.
     // Orden: activas arriba y eliminadas abajo; después por dificultad (fácil, intermedio, difícil)
     // y por último por categoría (A-Z).
     private function armarWhereCatalogo($filtros)
     {
-        $condiciones = ["estado IN ('activa', 'pendiente_baja', 'pendiente_reactivacion', 'eliminada')"];
+        $condiciones = ["estado IN ('activa', 'eliminada')"];
         $parametros = [];
 
         $categoria = $filtros['categoria'] ?? null;
@@ -63,7 +62,7 @@ class EditorModel
                        (SELECT c.estado FROM categorias c WHERE c.nombre = pregunta.categoria) AS estado_categoria
                 FROM pregunta
                 WHERE " . $where . "
-                ORDER BY FIELD(estado, 'activa', 'pendiente_baja', 'pendiente_reactivacion', 'eliminada'),
+                ORDER BY FIELD(estado, 'activa', 'eliminada'),
                          FIELD(dificultad, 'facil', 'intermedio', 'dificil'),
                          categoria ASC,
                          id_pregunta ASC";
@@ -80,7 +79,6 @@ class EditorModel
         $preguntas = $this->database->queryAll($sql, $parametros, $tipos);
 
         foreach ($preguntas as &$p) {
-            $p['pendiente_baja'] = ($p['estado'] === 'pendiente_baja');
             // Qué botones se muestran según el estado
             $p['puede_editar'] = ($p['estado'] === 'activa');
             $p['puede_eliminar'] = ($p['estado'] === 'activa');
@@ -106,14 +104,7 @@ class EditorModel
         return $this->database->queryAll($sql, [$id_pregunta]);
     }
 
-    public function marcarPendienteBaja($id_pregunta)
-    {
-        // Solo se puede pedir la baja de una pregunta activa
-        $sql = "UPDATE pregunta SET estado = 'pendiente_baja' WHERE id_pregunta = ? AND estado = 'activa'";
-        return $this->database->execute($sql, [$id_pregunta]);
-    }
-
-    // Admin: aplica la edición directamente sobre la pregunta y reemplaza sus respuestas
+    // Aplica la edición sobre la pregunta y reemplaza sus respuestas
     public function aplicarEdicion($id_pregunta, $datos)
     {
         $this->database->execute(
@@ -140,62 +131,30 @@ class EditorModel
         return true;
     }
 
-    // Reactiva una pregunta eliminada.
-    // Admin: vuelve a activa en el momento. Editor: queda pendiente de reactivación para el admin.
-    public function reactivar($id_pregunta, $directa = false)
+    // Reactiva una pregunta eliminada, solo si su categoría sigue activa
+    // (si la categoría está dada de baja, primero hay que reactivarla)
+    public function reactivar($id_pregunta)
     {
-        // Solo si su categoría sigue activa (si la categoría está dada de baja, primero hay que reactivarla)
-        $condicionCategoria = " AND EXISTS (SELECT 1 FROM categorias c WHERE c.nombre = pregunta.categoria AND c.estado = 'activa')";
-
-        if ($directa) {
-            $sql = "UPDATE pregunta SET activa = 1, estado = 'activa'
-                    WHERE id_pregunta = ? AND estado = 'eliminada'" . $condicionCategoria;
-        } else {
-            $sql = "UPDATE pregunta SET estado = 'pendiente_reactivacion'
-                    WHERE id_pregunta = ? AND estado = 'eliminada'" . $condicionCategoria;
-        }
+        $sql = "UPDATE pregunta SET activa = 1, estado = 'activa'
+                WHERE id_pregunta = ? AND estado = 'eliminada'
+                  AND EXISTS (SELECT 1 FROM categorias c WHERE c.nombre = pregunta.categoria AND c.estado = 'activa')";
         return $this->database->execute($sql, [$id_pregunta]);
     }
 
-    // Admin: da de baja la pregunta directamente (sin pasar por pendiente de baja)
-    public function eliminarDirecto($id_pregunta)
+    // Baja lógica: la pregunta sale del juego pero no se borra (se puede reactivar)
+    public function eliminar($id_pregunta)
     {
         $sql = "UPDATE pregunta SET activa = 0, estado = 'eliminada'
-                WHERE id_pregunta = ? AND estado IN ('activa', 'pendiente_baja')";
+                WHERE id_pregunta = ? AND estado = 'activa'";
         return $this->database->execute($sql, [$id_pregunta]);
     }
 
-    public function guardarEdicionPendiente($id_pregunta, $datos)
-    {
-        $sql = "INSERT INTO preguntas_ediciones_pendientes
-                    (id_pregunta, texto_pregunta, categoria, dificultad,
-                     respuesta_correcta, incorrecta_1, incorrecta_2, incorrecta_3, fecha)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())";
-
-        return $this->database->execute($sql, [
-            $id_pregunta,
-            $datos['texto_pregunta'],
-            $datos['categoria'],
-            $datos['dificultad'],
-            $datos['respuesta_correcta'],
-            $datos['incorrecta_1'],
-            $datos['incorrecta_2'],
-            $datos['incorrecta_3']
-        ]);
-    }
-
-    // Crea la pregunta con sus 4 respuestas.
-    // Si la crea un editor queda pendiente de alta; si la crea el admin queda activa directamente.
-    public function crearPreguntaPendiente($datos, $directa = false)
+    // Crea la pregunta con sus 4 respuestas; queda activa y entra al juego en el momento
+    public function crearPregunta($datos)
     {
         try {
-            if ($directa) {
-                $sql = "INSERT INTO pregunta (texto_pregunta, categoria, dificultad, activa, estado)
-                        VALUES (?, ?, ?, 1, 'activa')";
-            } else {
-                $sql = "INSERT INTO pregunta (texto_pregunta, categoria, dificultad, activa, estado)
-                        VALUES (?, ?, ?, 0, 'pendiente_alta')";
-            }
+            $sql = "INSERT INTO pregunta (texto_pregunta, categoria, dificultad, activa, estado)
+                    VALUES (?, ?, ?, 1, 'activa')";
             $this->database->execute($sql, [
                 $datos['texto_pregunta'],
                 $datos['categoria'],
@@ -275,11 +234,9 @@ class EditorModel
             $s['respuestas'] = $this->obtenerRespuestasDePregunta($s['id_pregunta']);
             $s['es_categoria_nueva'] = ($s['estado_categoria'] !== 'activa');
             // Solo se puede crear si la categoría es realmente nueva (sugerida).
-            // Si ya fue propuesta por otro editor o está dada de baja, hay que elegir una existente.
+            // Si está dada de baja, hay que elegir una existente.
             $s['puede_crear_categoria'] = ($s['estado_categoria'] === 'sugerida');
-            $s['aviso_categoria'] = $s['estado_categoria'] === 'inactiva'
-                ? 'Esta categoría está dada de baja.'
-                : 'Esta categoría ya fue propuesta y espera la aprobación del administrador.';
+            $s['aviso_categoria'] = 'Esta categoría está dada de baja.';
         }
         unset($s);
 
