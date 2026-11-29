@@ -303,24 +303,6 @@ body {
     border: 1px solid rgba(76, 175, 80, 0.4);
 }
 
-.badge-pendiente_alta {
-    background: rgba(255, 192, 0, 0.2);
-    color: #ffc000;
-    border: 1px solid rgba(255, 192, 0, 0.4);
-}
-
-.badge-pendiente_baja {
-    background: rgba(255, 106, 0, 0.2);
-    color: #ff9e6d;
-    border: 1px solid rgba(255, 106, 0, 0.5);
-}
-
-.badge-pendiente_reactivacion {
-    background: rgba(0, 150, 255, 0.2);
-    color: #80d4ff;
-    border: 1px solid rgba(0, 150, 255, 0.4);
-}
-
 .badge-eliminada {
     background: rgba(158, 158, 158, 0.2);
     color: #bdbdbd;
@@ -425,12 +407,6 @@ body {
     background: rgba(158, 158, 158, 0.2);
     color: #bdbdbd;
     border: 1px solid rgba(158, 158, 158, 0.4);
-}
-
-.texto-pendiente {
-    font-size: 0.75rem;
-    color: #9d8ec4;
-    font-style: italic;
 }
 
 /* Botón visible pero deshabilitado (con explicación al pasar el mouse) */

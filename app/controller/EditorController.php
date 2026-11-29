@@ -38,12 +38,8 @@ class EditorController
         ];
 
         $mensaje = $_GET['mensaje'] ?? '';
-        if ($mensaje === 'alta_enviada') {
-            $datosParaVista['alerta_exito'] = 'La pregunta fue enviada y queda pendiente de aprobación del administrador.';
-        } elseif ($mensaje === 'reporte_desestimado') {
+        if ($mensaje === 'reporte_desestimado') {
             $datosParaVista['alerta_exito'] = 'El reporte fue desestimado.';
-        } elseif ($mensaje === 'baja_enviada') {
-            $datosParaVista['alerta_exito'] = 'La baja fue enviada y queda pendiente de aprobación del administrador.';
         } elseif ($mensaje === 'sugerencia_aprobada') {
             $datosParaVista['alerta_exito'] = 'La sugerencia fue aprobada y ya está activa en el juego.';
         } elseif ($mensaje === 'sugerencia_rechazada') {
@@ -67,11 +63,9 @@ class EditorController
         $dificultad = $_GET['dificultad'] ?? '';
         $estado = $_GET['estado'] ?? '';
 
-        // Solo los estados de preguntas que ya fueron validadas alguna vez
+        // Estados del catálogo (las sugeridas tienen su propia sección en el panel)
         $estadosValidos = [
             'activa' => 'Activa',
-            'pendiente_baja' => 'Pendiente de baja',
-            'pendiente_reactivacion' => 'Pendiente de reactivación',
             'eliminada' => 'Eliminada'
         ];
 
@@ -161,16 +155,10 @@ class EditorController
         ];
 
         $mensaje = $_GET['mensaje'] ?? '';
-        if ($mensaje === 'edicion_enviada') {
-            $datosParaVista['alerta_exito'] = 'La edición fue enviada y queda pendiente de aprobación del administrador.';
-        } elseif ($mensaje === 'baja_enviada') {
-            $datosParaVista['alerta_exito'] = 'La baja fue enviada y queda pendiente de aprobación del administrador.';
-        } elseif ($mensaje === 'edicion_aplicada') {
+        if ($mensaje === 'edicion_aplicada') {
             $datosParaVista['alerta_exito'] = 'Los cambios se guardaron y ya están aplicados.';
         } elseif ($mensaje === 'baja_aplicada') {
             $datosParaVista['alerta_exito'] = 'La pregunta fue eliminada.';
-        } elseif ($mensaje === 'reactivacion_enviada') {
-            $datosParaVista['alerta_exito'] = 'La reactivación fue enviada y queda pendiente de aprobación del administrador.';
         } elseif ($mensaje === 'reactivacion_bloqueada') {
             $datosParaVista['alerta_error'] = 'No se puede reactivar: la categoría de la pregunta está dada de baja. Primero reactivá la categoría.';
         } elseif ($mensaje === 'reactivacion_aplicada') {
@@ -192,7 +180,7 @@ class EditorController
         $pregunta = $this->editorModel->obtenerPreguntaPorId($id_pregunta);
         $respuestas = $this->editorModel->obtenerRespuestasDePregunta($id_pregunta);
 
-        // Solo se editan preguntas activas (no las eliminadas, pendientes de baja/reactivación ni las no aprobadas)
+        // Solo se editan preguntas activas (no las eliminadas ni las sugeridas)
         if (!$pregunta || $pregunta['estado'] !== 'activa') {
             header("Location: " . BASE_URL . "/editor/preguntas");
             exit();
@@ -254,16 +242,10 @@ class EditorController
             exit();
         }
 
-        // El admin no necesita aprobación: sus cambios se aplican en el momento
-        if ($this->esAdmin()) {
-            $this->editorModel->aplicarEdicion($id_pregunta, $datos);
-            header("Location: " . BASE_URL . "/editor/preguntas?mensaje=edicion_aplicada");
-            exit();
-        }
+        // Editor y admin: los cambios se aplican en el momento
+        $this->editorModel->aplicarEdicion($id_pregunta, $datos);
 
-        $this->editorModel->guardarEdicionPendiente($id_pregunta, $datos);
-
-        header("Location: " . BASE_URL . "/editor/preguntas?mensaje=edicion_enviada");
+        header("Location: " . BASE_URL . "/editor/preguntas?mensaje=edicion_aplicada");
         exit();
     }
 
@@ -276,18 +258,12 @@ class EditorController
 
         $id_pregunta = $_POST['id_pregunta'] ?? null;
 
-        if ($id_pregunta && $this->esAdmin()) {
-            // El admin da de baja directamente
-            $this->editorModel->eliminarDirecto($id_pregunta);
-            header("Location: " . BASE_URL . "/editor/preguntas?mensaje=baja_aplicada");
-            exit();
-        }
-
+        // Baja lógica: la pregunta queda "eliminada" y se puede reactivar
         if ($id_pregunta) {
-            $this->editorModel->marcarPendienteBaja($id_pregunta);
+            $this->editorModel->eliminar($id_pregunta);
         }
 
-        header("Location: " . BASE_URL . "/editor/preguntas?mensaje=baja_enviada");
+        header("Location: " . BASE_URL . "/editor/preguntas?mensaje=baja_aplicada");
         exit();
     }
 
@@ -301,7 +277,7 @@ class EditorController
         $id_pregunta = $_POST['id_pregunta'] ?? null;
 
         if ($id_pregunta) {
-            $this->editorModel->reactivar($id_pregunta, $this->esAdmin());
+            $this->editorModel->reactivar($id_pregunta);
         }
 
         // Si sigue eliminada es porque su categoría está dada de baja
@@ -309,7 +285,7 @@ class EditorController
         if ($pregunta && $pregunta['estado'] === 'eliminada') {
             $mensaje = 'reactivacion_bloqueada';
         } else {
-            $mensaje = $this->esAdmin() ? 'reactivacion_aplicada' : 'reactivacion_enviada';
+            $mensaje = 'reactivacion_aplicada';
         }
         header("Location: " . BASE_URL . "/editor/preguntas?mensaje=" . $mensaje);
         exit();
@@ -345,7 +321,7 @@ class EditorController
             exit();
         }
 
-        // Categoría nueva creada junto con la pregunta (admin: activa; editor: pendiente para el admin)
+        // Categoría nueva creada junto con la pregunta (queda activa)
         if ($datos['categoria'] === self::CATEGORIA_NUEVA) {
             $nombre = \app\model\CategoriaModel::normalizarNombre($_POST['categoria_nueva'] ?? '');
             $color = $_POST['color_categoria'] ?? '';
@@ -355,15 +331,14 @@ class EditorController
                 exit();
             }
 
-            $datos['categoria'] = $this->categoriaModel->crearOAprobar($nombre, $color, $this->esAdmin());
+            $datos['categoria'] = $this->categoriaModel->crearOAprobar($nombre, $color);
         }
 
-        // Si la crea el admin queda activa directamente; si la crea un editor, pendiente de alta
-        $id_pregunta = $this->editorModel->crearPreguntaPendiente($datos, $this->esAdmin());
+        // La pregunta queda activa y entra al juego en el momento
+        $id_pregunta = $this->editorModel->crearPregunta($datos);
 
         if ($id_pregunta) {
-            $mensaje = $this->esAdmin() ? 'alta_aplicada' : 'alta_enviada';
-            header("Location: " . BASE_URL . "/editor/index?mensaje=" . $mensaje);
+            header("Location: " . BASE_URL . "/editor/index?mensaje=alta_aplicada");
         } else {
             header("Location: " . BASE_URL . "/editor/agregar?mensaje=error");
         }
@@ -419,17 +394,12 @@ class EditorController
         if ($id_reporte) {
             $reporte = $this->editorModel->obtenerReportePorId($id_reporte);
             if ($reporte && $reporte['estado'] === 'pendiente') {
-                if ($this->esAdmin()) {
-                    $this->editorModel->eliminarDirecto($reporte['id_pregunta']);
-                } else {
-                    $this->editorModel->marcarPendienteBaja($reporte['id_pregunta']);
-                }
+                $this->editorModel->eliminar($reporte['id_pregunta']);
                 $this->editorModel->desestimarReporte($id_reporte);
             }
         }
 
-        $mensaje = $this->esAdmin() ? 'baja_aplicada' : 'baja_enviada';
-        header("Location: " . BASE_URL . "/editor/index?mensaje=" . $mensaje);
+        header("Location: " . BASE_URL . "/editor/index?mensaje=baja_aplicada");
         exit();
     }
 
@@ -473,7 +443,7 @@ class EditorController
                     exit();
                 }
                 // La categoría nueva se activa junto con la sugerencia aprobada.
-                $this->categoriaModel->crearOAprobar($categoria['nombre'], $color, true);
+                $this->categoriaModel->crearOAprobar($categoria['nombre'], $color);
             }
         }
 
@@ -514,9 +484,6 @@ class EditorController
         // Filtro por estado (?estado=...). Solo se aceptan valores válidos.
         $estadosValidos = [
             'activa' => 'Activa',
-            'pendiente_alta' => 'Alta pendiente',
-            'pendiente_baja' => 'Baja pendiente',
-            'pendiente_reactivacion' => 'Reactivación pendiente',
             'inactiva' => 'Dada de baja'
         ];
         $estado = $_GET['estado'] ?? '';
@@ -540,13 +507,10 @@ class EditorController
 
         $mensajes = [
             'categoria_creada' => ['alerta_exito', 'La categoría se creó y ya está disponible.'],
-            'categoria_alta_enviada' => ['alerta_exito', 'La categoría fue enviada y queda pendiente de aprobación del administrador.'],
             'categoria_editada' => ['alerta_exito', 'La categoría se actualizó.'],
             'categoria_baja' => ['alerta_exito', 'La categoría se dio de baja. Ya no aparece en el juego ni en los formularios.'],
-            'categoria_baja_enviada' => ['alerta_exito', 'La baja fue enviada y queda pendiente de aprobación del administrador.'],
             'categoria_reactivada' => ['alerta_exito', 'La categoría se reactivó.'],
-            'categoria_reactivacion_enviada' => ['alerta_exito', 'La reactivación fue enviada y queda pendiente de aprobación del administrador.'],
-            'baja_bloqueada' => ['alerta_error', 'No se puede dar de baja: la categoría tiene preguntas activas o pendientes. Primero movelas a otra categoría o eliminalas (las eliminadas no cuentan).']
+            'baja_bloqueada' => ['alerta_error', 'No se puede dar de baja: la categoría tiene preguntas activas o sugeridas. Primero movelas a otra categoría o eliminalas (las eliminadas no cuentan).']
         ];
         $mensaje = $_GET['mensaje'] ?? '';
         if (isset($mensajes[$mensaje])) {
@@ -577,10 +541,7 @@ class EditorController
         $datosParaVista = [
             'es_nueva' => true,
             'id_categoria' => 0,
-            'color' => \app\model\CategoriaModel::COLOR_POR_DEFECTO,
-            'aviso_alta' => $this->esAdmin()
-                ? 'Como admin, la categoría queda activa al instante.'
-                : 'La categoría queda pendiente hasta que la apruebe un administrador.'
+            'color' => \app\model\CategoriaModel::COLOR_POR_DEFECTO
         ];
         $this->agregarErrorCategoria($datosParaVista);
 
@@ -642,10 +603,8 @@ class EditorController
         }
 
         if ($esNueva) {
-            // Admin: queda activa. Editor: queda pendiente de alta para el admin.
-            $this->categoriaModel->crearOAprobar($nombre, $color, $this->esAdmin());
-            $mensaje = $this->esAdmin() ? 'categoria_creada' : 'categoria_alta_enviada';
-            header("Location: " . BASE_URL . "/editor/categorias?mensaje=" . $mensaje);
+            $this->categoriaModel->crearOAprobar($nombre, $color);
+            header("Location: " . BASE_URL . "/editor/categorias?mensaje=categoria_creada");
             exit();
         }
 
@@ -663,18 +622,11 @@ class EditorController
         }
 
         $id = (int) ($_POST['id_categoria'] ?? 0);
-        // Admin: la baja es directa. Editor: queda pendiente para el admin.
-        $this->categoriaModel->darDeBaja($id, $this->esAdmin());
+        $this->categoriaModel->darDeBaja($id);
 
         // Si sigue activa es porque tenía preguntas (o no existía)
         $despues = $this->categoriaModel->obtenerPorId($id);
-        if ($despues && $despues['estado'] === 'inactiva') {
-            $mensaje = 'categoria_baja';
-        } elseif ($despues && $despues['estado'] === 'pendiente_baja') {
-            $mensaje = 'categoria_baja_enviada';
-        } else {
-            $mensaje = 'baja_bloqueada';
-        }
+        $mensaje = ($despues && $despues['estado'] === 'inactiva') ? 'categoria_baja' : 'baja_bloqueada';
 
         header("Location: " . BASE_URL . "/editor/categorias?mensaje=" . $mensaje);
         exit();
@@ -687,18 +639,10 @@ class EditorController
             exit();
         }
 
-        // Admin: se reactiva directo. Editor: queda pendiente para el admin.
-        $this->categoriaModel->reactivar((int) ($_POST['id_categoria'] ?? 0), $this->esAdmin());
+        $this->categoriaModel->reactivar((int) ($_POST['id_categoria'] ?? 0));
 
-        $mensaje = $this->esAdmin() ? 'categoria_reactivada' : 'categoria_reactivacion_enviada';
-        header("Location: " . BASE_URL . "/editor/categorias?mensaje=" . $mensaje);
+        header("Location: " . BASE_URL . "/editor/categorias?mensaje=categoria_reactivada");
         exit();
-    }
-
-    // El admin también usa el panel de editor, pero sus acciones no necesitan aprobación
-    private function esAdmin()
-    {
-        return (($_SESSION['id_rol'] ?? 0) == 3);
     }
 
     // $permitirNueva: true solo en "Agregar pregunta", donde se puede crear una categoría nueva

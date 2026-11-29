@@ -36,9 +36,7 @@
                 <span class="badge-estado badge-{{estado}}">{{nombre_estado}}</span>
             </div>
             <div class="acciones-pregunta">
-                {{^esta_pendiente}}
                 <a href="{{base_url}}/editor/editarCategoria?id={{id_categoria}}" class="btn-mini btn-editar">✏️ Editar</a>
-                {{/esta_pendiente}}
                 {{#es_activa}}
                 {{#puede_dar_baja}}
                 <form action="{{base_url}}/editor/bajaCategoria" method="POST" class="form-inline">
@@ -47,7 +45,7 @@
                 </form>
                 {{/puede_dar_baja}}
                 {{^puede_dar_baja}}
-                <span class="btn-mini btn-deshabilitado" title="Tiene preguntas activas o pendientes: primero movelas o eliminalas">🗑️ Dar de baja</span>
+                <span class="btn-mini btn-deshabilitado" title="Tiene preguntas activas o sugeridas: primero movelas o eliminalas">🗑️ Dar de baja</span>
                 {{/puede_dar_baja}}
                 {{/es_activa}}
                 {{#es_inactiva}}
@@ -56,9 +54,6 @@
                     <button type="submit" class="btn-mini btn-aprobar">♻️ Reactivar</button>
                 </form>
                 {{/es_inactiva}}
-                {{#esta_pendiente}}
-                <span class="texto-pendiente">Esperando al admin</span>
-                {{/esta_pendiente}}
             </div>
         </div>
         {{/categorias}}
